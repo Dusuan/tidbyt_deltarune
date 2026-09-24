@@ -2,13 +2,14 @@
 
 An animated Deltarune app for Tidbyt (64x32 LED display) featuring **Kris**, **Susie**, **Ralsei**, and **Lancer** in authentic 1x pixel-art glory!
 
-![Deltarune Party Walk](preview_party.webp)
+![Deltarune Party Walk (Circular LEDs in Tidbyt Bezel)](preview_party_bezel.gif)
 
 ---
 
 ## Features
 
 - **The Fun Gang & Lancer**: All 4 characters animated on the 64x32 display with dark world sparkles and spinning golden save points.
+- **Circular LED Display Simulator**: Includes a custom renderer (`render_circular_leds.py`) to preview your animations with physical round LED apertures and Tidbyt walnut/black bezels.
 - **8 Selectable Display Modes**:
   1. `Party Walk (All 4 Characters)`: Kris, Susie, Ralsei, and Lancer walking in formation through the Dark World.
   2. `Lancer Joyride (Bike)`: Lancer pedaling his flaming bicycle with animated exhaust fire.
@@ -27,13 +28,30 @@ An animated Deltarune app for Tidbyt (64x32 LED display) featuring **Kris**, **S
 
 ---
 
-## Previewing Locally
+## Simulating Physical Circular LEDs
+
+To generate high-resolution mockups with authentic circular LEDs and physical Tidbyt bezels:
+
+```bash
+# Render with circular LEDs and walnut wooden bezel
+./render_circular_leds.py preview_party.webp --bezel
+
+# Render with black aluminum bezel
+./render_circular_leds.py preview_lancer_bike.webp --bezel --bezel-color black
+
+# Render frameless circular LED matrix
+./render_circular_leds.py preview_clock.webp
+```
+
+---
+
+## Previewing Locally (Pixlet)
 
 Run the interactive live preview:
 ```bash
 pixlet serve deltarune.star
 ```
-Then open [http://localhost:8080](http://localhost:8080) in your web browser to view animations, test configs, and see all characters.
+Open [http://localhost:8080](http://localhost:8080) in your web browser to view animations, test configs, and see all characters.
 
 To render directly to a WebP file:
 ```bash
@@ -55,4 +73,5 @@ Once you have rendered the `.webp` file, push it to your device:
 ```bash
 pixlet push <YOUR_DEVICE_ID> deltarune.webp --api-token <YOUR_API_TOKEN>
 ```
+
 Or stream it continuously with a simple bash loop or cron job.

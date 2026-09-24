@@ -63,26 +63,26 @@ def render_party_scene(now, show_clock, time_format):
 
 def render_lancer_joyride(now, show_clock, time_format):
     time_widget = render_clock_badge(now, time_format) if show_clock else render.Text(content = "DARK JACK", font = "tom-thumb", color = "#ffffff")
-    return render.Box(
-        color = BG_COLOR,
-        width = 64,
-        height = 32,
-        child = render.Row(
-            cross_align = "center",
-            main_align = "space_around",
-            children = [
-                render.Image(src = LANCER_BIKE),
-                render.Column(
-                    cross_align = "start",
-                    main_align = "center",
-                    children = [
-                        render.Text(content = "LANCER", font = "tb-8", color = "#00d4ff"),
-                        render.Box(width = 1, height = 2),
-                        time_widget,
-                    ],
-                ),
-            ],
-        ),
+    return render.Stack(
+        children = [
+            render.Box(color = BG_COLOR, width = 64, height = 32),
+            render.Row(
+                cross_align = "center",
+                main_align = "space_around",
+                children = [
+                    render.Image(src = LANCER_BIKE),
+                    render.Column(
+                        cross_align = "start",
+                        main_align = "center",
+                        children = [
+                            render.Text(content = "LANCER", font = "tb-8", color = "#00d4ff"),
+                            render.Box(width = 1, height = 2),
+                            time_widget,
+                        ],
+                    ),
+                ],
+            ),
+        ],
     )
 
 def render_highfive_scene(now, show_clock, time_format):
