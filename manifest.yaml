@@ -1,0 +1,7 @@
+id: deltarune
+name: Deltarune
+summary: Animated Dark World sprites
+desc: Displays animated visuals and sprites of Kris, Susie, Ralsei, and Lancer on your Tidbyt display.
+author: Dusuan
+fileName: deltarune.star
+packageName: deltarune
