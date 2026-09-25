@@ -178,15 +178,16 @@ def main():
 
     # ==========================================
     # 1. PARTY WALK (4 frames, 64x32)
+    # All characters walking LEFT in formation:
+    # Kris (leader) -> Susie -> Ralsei -> Lancer
     # ==========================================
     print("Extracting Party Walk frames (uniform union bounding boxes)...")
     k_walk = clean_animation_frames([im_k.crop((x, 69, x+20, 111)) for x in [103, 127, 151, 175]])
     s_walk = clean_animation_frames([im_s.crop((x, 57, x+27, 107)) for x in [509, 539, 569, 599]])
-    r_walk = clean_animation_frames([im_r.crop((x, 205, x+23, 250)) for x in [5, 33, 61, 89]])
-    l_walk = clean_animation_frames([im_l.crop((x, 75, x+35, 114)) for x in [129, 169, 209, 249]])
+    r_walk = clean_animation_frames([im_r.crop((x, 155, x+23, 200)) for x in [5, 33, 61, 89]])
+    l_walk = clean_animation_frames([im_l.crop((x, 124, x+35, 160)) for x in [6, 46, 86, 126]])
 
-    scale_party = 0.58
-    # Uniform downsampling with fixed dimensions per character
+    scale_party = 0.56
     k_w = max(1, int(round(k_walk[0].width * scale_party)))
     k_h = max(1, int(round(k_walk[0].height * scale_party)))
     k_down = [supersample(f, k_w, k_h) for f in k_walk]
@@ -211,26 +212,24 @@ def main():
             frame.putpixel((gx, 29), (35, 22, 60))
             frame.putpixel((gx, 30), (25, 16, 45))
             frame.putpixel((gx, 31), (15, 10, 30))
-        sx = (f_idx * 16 + 10) % 64
-        sy = 4 + (f_idx * 3) % 8
-        frame.putpixel((sx, sy), (140, 190, 255))
         
-        # Paste Kris (x=2)
+        # 1. Kris (x=2)
         kw = k_down[f_idx]
         frame.paste(kw, (2, ground_y - kw.height + 1), kw)
-        # Paste Susie (x=15)
+        # 2. Susie (x=15)
         sw = s_down[f_idx]
         frame.paste(sw, (15, ground_y - sw.height + 1), sw)
-        # Paste Ralsei (x=33)
+        # 3. Ralsei (x=32)
         rw = r_down[f_idx]
-        frame.paste(rw, (33, ground_y - rw.height + 1), rw)
-        # Paste Lancer (x=47)
+        frame.paste(rw, (32, ground_y - rw.height + 1), rw)
+        # 4. Lancer (x=45)
         lw = l_down[f_idx]
-        frame.paste(lw, (47, ground_y - lw.height + 1), lw)
+        frame.paste(lw, (45, ground_y - lw.height + 1), lw)
         party_frames.append(frame)
 
-    party_frames[0].save('extracted/party_walk.gif', save_all=True, append_images=party_frames[1:], duration=150, loop=0)
-    print("  -> Saved extracted/party_walk.gif")
+    # 280ms duration (half-speed / twice as slow)
+    party_frames[0].save('extracted/party_walk.gif', save_all=True, append_images=party_frames[1:], duration=280, loop=0)
+    print("  -> Saved extracted/party_walk.gif (duration=280ms)")
 
     # ==========================================
     # 2. KRIS SPOTLIGHT (6 frames, 64x32)
