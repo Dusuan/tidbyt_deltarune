@@ -185,7 +185,14 @@ def main():
     k_walk = clean_animation_frames([im_k.crop((x, 69, x+20, 111)) for x in [103, 127, 151, 175]])
     s_walk = clean_animation_frames([im_s.crop((x, 57, x+27, 107)) for x in [509, 539, 569, 599]])
     r_walk = clean_animation_frames([im_r.crop((x, 155, x+23, 200)) for x in [5, 33, 61, 89]])
-    l_walk = clean_animation_frames([im_l.crop((x, 124, x+35, 160)) for x in [6, 46, 86, 126]])
+    l_raw_crops = [
+        im_l.crop((6, 124, 6+35, 160)),
+        im_l.crop((46, 124, 46+35, 160)),
+        im_l.crop((86, 123, 86+35, 159)),
+        im_l.crop((126, 124, 126+35, 160)),
+    ]
+    l_clean = clean_animation_frames(l_raw_crops)
+    l_walk = [f.transpose(Image.FLIP_LEFT_RIGHT) for f in l_clean]
 
     scale_party = 0.56
     k_w = max(1, int(round(k_walk[0].width * scale_party)))
@@ -328,12 +335,10 @@ def main():
     for bf in l_bike_down:
         canvas = Image.new('RGB', (64, 32), BG_COLOR)
         canvas.paste(bf, (2, 32 - bf.height - 1), bf)
-        draw_text(canvas, 'LANCER', 39, 8, (0, 212, 255))
-        draw_text(canvas, 'BAD GUY', 37, 17, (180, 180, 180))
         lancer_bike_scenes.append(canvas)
 
     lancer_bike_scenes[0].save('scenes/lancer_bike_scene.gif', save_all=True, append_images=lancer_bike_scenes[1:], duration=130, loop=0)
-    print("  -> Saved scenes/lancer_bike_scene.gif")
+    print("  -> Saved scenes/lancer_bike_scene.gif (text removed)")
 
     # ==========================================
     # 7. HIGH FIVE SCENE (5 frames, 64x32)
@@ -356,23 +361,75 @@ def main():
 
     # ==========================================
     # 8. SAVE STAR (4 frames, 7x7)
+    # Rotating and pulsating Undertale/Deltarune Save Point
     # ==========================================
-    print("Generating Save Star...")
-    star_frames = []
-    for rot in range(4):
-        sf = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
-        if rot % 2 == 0:
-            for pt in [(3,0),(2,1),(3,1),(4,1),(1,2),(2,2),(3,2),(4,2),(5,2),(0,3),(1,3),(2,3),(3,3),(4,3),(5,3),(6,3),(1,4),(2,4),(3,4),(4,4),(5,4),(2,5),(3,5),(4,5),(3,6)]:
-                sf.putpixel(pt, (255, 235, 60, 255))
-            sf.putpixel((3, 3), (255, 255, 230, 255))
-        else:
-            for pt in [(2,1),(4,1),(3,2),(2,3),(3,3),(4,3),(3,4),(2,5),(4,5),(1,2),(5,2),(1,4),(5,4)]:
-                sf.putpixel(pt, (255, 220, 40, 255))
-            sf.putpixel((3, 3), (255, 255, 255, 255))
-        star_frames.append(sf)
+    print("Generating Save Star (rotating + shimmering with disposal=2)...")
+    def build_save_star_frames():
+        f0 = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
+        for p in [(3, 0), (6, 3), (3, 6), (0, 3)]:
+            f0.putpixel(p, (240, 175, 15, 255))
+        for p in [(2, 1), (3, 1), (4, 1), (1, 2), (5, 2), (1, 4), (5, 4), (2, 5), (3, 5), (4, 5)]:
+            f0.putpixel(p, (255, 215, 35, 255))
+        for p in [(2, 2), (3, 2), (4, 2), (1, 3), (2, 3), (4, 3), (5, 3), (2, 4), (3, 4), (4, 4)]:
+            f0.putpixel(p, (255, 240, 90, 255))
+        f0.putpixel((3, 3), (255, 255, 235, 255))
 
-    star_frames[0].save('extracted/save_star.gif', save_all=True, append_images=star_frames[1:], duration=150, loop=0)
-    print("  -> Saved extracted/save_star.gif")
+        f1 = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
+        for p in [(1, 1), (5, 1), (5, 5), (1, 5)]:
+            f1.putpixel(p, (240, 175, 15, 255))
+        for p in [(2, 1), (4, 1), (1, 2), (5, 2), (1, 4), (5, 4), (2, 5), (4, 5)]:
+            f1.putpixel(p, (255, 215, 35, 255))
+        for p in [(2, 2), (3, 2), (4, 2), (2, 3), (4, 3), (2, 4), (3, 4), (4, 4)]:
+            f1.putpixel(p, (255, 240, 90, 255))
+        f1.putpixel((3, 3), (255, 255, 235, 255))
+
+        f2 = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
+        for p in [(3, 0), (6, 3), (3, 6), (0, 3)]:
+            f2.putpixel(p, (255, 200, 30, 255))
+        for p in [(2, 1), (3, 1), (4, 1), (1, 2), (5, 2), (1, 4), (5, 4), (2, 5), (3, 5), (4, 5)]:
+            f2.putpixel(p, (255, 235, 60, 255))
+        for p in [(2, 2), (3, 2), (4, 2), (1, 3), (2, 3), (4, 3), (5, 3), (2, 4), (3, 4), (4, 4)]:
+            f2.putpixel(p, (255, 250, 140, 255))
+        f2.putpixel((3, 3), (255, 255, 255, 255))
+
+        f3 = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
+        for p in [(1, 1), (5, 1), (5, 5), (1, 5)]:
+            f3.putpixel(p, (255, 200, 30, 255))
+        for p in [(2, 1), (4, 1), (1, 2), (5, 2), (1, 4), (5, 4), (2, 5), (4, 5)]:
+            f3.putpixel(p, (255, 235, 60, 255))
+        for p in [(2, 2), (3, 2), (4, 2), (2, 3), (4, 3), (2, 4), (3, 4), (4, 4)]:
+            f3.putpixel(p, (255, 250, 140, 255))
+        f3.putpixel((3, 3), (255, 255, 255, 255))
+
+        return [f0, f1, f2, f3]
+
+    star_frames = build_save_star_frames()
+    star_frames[0].save(
+        'extracted/save_star.gif',
+        save_all=True,
+        append_images=star_frames[1:],
+        duration=140,
+        loop=0,
+        disposal=2
+    )
+    print("  -> Saved extracted/save_star.gif (disposal=2)")
+
+    # Update SAVE_STAR_B64 and LANCER_BIKE_B64 in deltarune.star
+    with open('extracted/save_star.gif', 'rb') as f:
+        star_b64 = base64.b64encode(f.read()).decode('ascii')
+    
+    with open('scenes/lancer_bike_scene.gif', 'rb') as f:
+        bike_b64 = base64.b64encode(f.read()).decode('ascii')
+
+    with open('deltarune.star', 'r') as f:
+        app_code = f.read()
+    
+    import re
+    app_code = re.sub(r'SAVE_STAR_B64 = \"[^\"]+\"', f'SAVE_STAR_B64 = \"{star_b64}\"', app_code)
+    app_code = re.sub(r'LANCER_BIKE_B64 = \"[^\"]+\"', f'LANCER_BIKE_B64 = \"{bike_b64}\"', app_code)
+    with open('deltarune.star', 'w') as f:
+        f.write(app_code)
+    print("  -> Embedded SAVE_STAR_B64 and LANCER_BIKE_B64 into deltarune.star")
 
     print("\nAll scenes successfully built and saved!")
 
