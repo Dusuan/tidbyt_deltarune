@@ -4,6 +4,9 @@ Supersampled Area-Averaging Sprite Pipeline for Tidbyt (64x32)
 Replaces nearest-neighbor decimation with linear-light, alpha-premultiplied
 Lanczos area-averaging, preserving 100% of character features, shaded gradients,
 and clean contours.
+
+Uses uniform union bounding boxes across animation frames to guarantee zero
+frame-to-frame displacement or jitter.
 """
 
 import os
@@ -79,7 +82,7 @@ def draw_hp_bar(img, x, y, width, fill_ratio, bar_color=(38, 222, 129), bg_color
             if y + 1 < img.height:
                 img.putpixel((x + px, y + 1), col)
 
-def clean_sprite_1x(crop_img, tolerance=15):
+def clean_sprite_no_crop(crop_img, tolerance=15):
     im = crop_img.convert('RGBA')
     w, h = im.size
     pix = im.load()
@@ -123,10 +126,22 @@ def clean_sprite_1x(crop_img, tolerance=15):
             if a > 0 and matches_bg(r, g, b):
                 pix[x, y] = (0, 0, 0, 0)
 
-    bbox = im.getbbox()
-    if bbox:
-        im = im.crop(bbox)
     return im
+
+def clean_animation_frames(crops, tolerance=15):
+    cleaned = [clean_sprite_no_crop(c, tolerance) for c in crops]
+    bboxes = [c.getbbox() for c in cleaned if c.getbbox()]
+    if not bboxes:
+        return cleaned
+    
+    # Calculate union bounding box across ALL frames in this animation
+    min_x = min(b[0] for b in bboxes)
+    min_y = min(b[1] for b in bboxes)
+    max_x = max(b[2] for b in bboxes)
+    max_y = max(b[3] for b in bboxes)
+    
+    # Crop every frame using the EXACT SAME bounding box to guarantee zero jitter
+    return [c.crop((min_x, min_y, max_x, max_y)) for c in cleaned]
 
 def supersample(im, target_w, target_h, gamma=1.2):
     rgba = im.convert('RGBA')
@@ -164,17 +179,29 @@ def main():
     # ==========================================
     # 1. PARTY WALK (4 frames, 64x32)
     # ==========================================
-    print("Extracting Party Walk frames...")
-    k_walk = [clean_sprite_1x(im_k.crop((x, 69, x+21, 111))) for x in [104, 128, 152, 176]]
-    s_walk = [clean_sprite_1x(im_s.crop((x, 57, x+27, 107))) for x in [509, 539, 569, 599]]
-    r_walk = [clean_sprite_1x(im_r.crop((x, 205, x+25, 250))) for x in [6, 34, 62, 90]]
-    l_walk = [clean_sprite_1x(im_l.crop((x, 75, x+35, 114))) for x in [129, 169, 209, 249]]
+    print("Extracting Party Walk frames (uniform union bounding boxes)...")
+    k_walk = clean_animation_frames([im_k.crop((x, 69, x+20, 111)) for x in [103, 127, 151, 175]])
+    s_walk = clean_animation_frames([im_s.crop((x, 57, x+27, 107)) for x in [509, 539, 569, 599]])
+    r_walk = clean_animation_frames([im_r.crop((x, 205, x+23, 250)) for x in [5, 33, 61, 89]])
+    l_walk = clean_animation_frames([im_l.crop((x, 75, x+35, 114)) for x in [129, 169, 209, 249]])
 
     scale_party = 0.58
-    k_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in k_walk]
-    s_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in s_walk]
-    r_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in r_walk]
-    l_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in l_walk]
+    # Uniform downsampling with fixed dimensions per character
+    k_w = max(1, int(round(k_walk[0].width * scale_party)))
+    k_h = max(1, int(round(k_walk[0].height * scale_party)))
+    k_down = [supersample(f, k_w, k_h) for f in k_walk]
+
+    s_w = max(1, int(round(s_walk[0].width * scale_party)))
+    s_h = max(1, int(round(s_walk[0].height * scale_party)))
+    s_down = [supersample(f, s_w, s_h) for f in s_walk]
+
+    r_w = max(1, int(round(r_walk[0].width * scale_party)))
+    r_h = max(1, int(round(r_walk[0].height * scale_party)))
+    r_down = [supersample(f, r_w, r_h) for f in r_walk]
+
+    l_w = max(1, int(round(l_walk[0].width * scale_party)))
+    l_h = max(1, int(round(l_walk[0].height * scale_party)))
+    l_down = [supersample(f, l_w, l_h) for f in l_walk]
 
     party_frames = []
     ground_y = 28
@@ -188,12 +215,16 @@ def main():
         sy = 4 + (f_idx * 3) % 8
         frame.putpixel((sx, sy), (140, 190, 255))
         
+        # Paste Kris (x=2)
         kw = k_down[f_idx]
         frame.paste(kw, (2, ground_y - kw.height + 1), kw)
+        # Paste Susie (x=15)
         sw = s_down[f_idx]
         frame.paste(sw, (15, ground_y - sw.height + 1), sw)
+        # Paste Ralsei (x=33)
         rw = r_down[f_idx]
         frame.paste(rw, (33, ground_y - rw.height + 1), rw)
+        # Paste Lancer (x=47)
         lw = l_down[f_idx]
         frame.paste(lw, (47, ground_y - lw.height + 1), lw)
         party_frames.append(frame)
@@ -204,9 +235,10 @@ def main():
     # ==========================================
     # 2. KRIS SPOTLIGHT (6 frames, 64x32)
     # ==========================================
-    print("Extracting Kris Spotlight...")
-    k_idle = [clean_sprite_1x(im_k.crop((x, 233, x+35, 269))) for x in [8, 49, 90, 131, 172, 213]]
-    k_idle_down = [supersample(f, max(1, int(round(f.width * (28.0 / f.height)))), 28) for f in k_idle]
+    print("Extracting Kris Spotlight (uniform union bounding boxes)...")
+    k_idle = clean_animation_frames([im_k.crop((x, 233, x+35, 269)) for x in [8, 49, 90, 131, 172, 213]])
+    k_idle_w = max(1, int(round(k_idle[0].width * (28.0 / k_idle[0].height))))
+    k_idle_down = [supersample(f, k_idle_w, 28) for f in k_idle]
 
     kris_scenes = []
     for kf in k_idle_down:
@@ -225,9 +257,10 @@ def main():
     # ==========================================
     # 3. SUSIE SPOTLIGHT (6 frames, 64x32)
     # ==========================================
-    print("Extracting Susie Spotlight...")
-    s_idle = [clean_sprite_1x(im_s.crop((x, 609, x+52, 654))) for x in [6, 65, 124, 183, 242, 301]]
-    s_idle_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in s_idle]
+    print("Extracting Susie Spotlight (uniform union bounding boxes)...")
+    s_idle = clean_animation_frames([im_s.crop((x, 609, x+52, 654)) for x in [6, 65, 124, 183, 242, 301]])
+    s_idle_w = max(1, int(round(s_idle[0].width * (27.0 / s_idle[0].height))))
+    s_idle_down = [supersample(f, s_idle_w, 27) for f in s_idle]
 
     susie_scenes = []
     for sf in s_idle_down:
@@ -245,9 +278,10 @@ def main():
     # ==========================================
     # 4. RALSEI SPOTLIGHT (5 frames, 64x32)
     # ==========================================
-    print("Extracting Ralsei Spotlight...")
-    r_idle = [clean_sprite_1x(im_r.crop((x, 507, x+48, 549))) for x in [6, 61, 116, 171, 226]]
-    r_idle_down = [supersample(f, max(1, int(round(f.width * (28.0 / f.height)))), 28) for f in r_idle]
+    print("Extracting Ralsei Spotlight (uniform union bounding boxes)...")
+    r_idle = clean_animation_frames([im_r.crop((x, 507, x+48, 549)) for x in [6, 61, 116, 171, 226]])
+    r_idle_w = max(1, int(round(r_idle[0].width * (28.0 / r_idle[0].height))))
+    r_idle_down = [supersample(f, r_idle_w, 28) for f in r_idle]
 
     ralsei_scenes = []
     for rf in r_idle_down:
@@ -265,9 +299,10 @@ def main():
     # ==========================================
     # 5. LANCER SPOTLIGHT (DANCE, 6 frames, 64x32)
     # ==========================================
-    print("Extracting Lancer Dance Spotlight...")
-    l_dance = [clean_sprite_1x(im_l_dance.crop((x1, 5, x2, 48))) for x1, x2 in [(134, 171), (177, 214), (220, 257), (263, 300), (306, 343), (349, 386)]]
-    l_dance_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in l_dance]
+    print("Extracting Lancer Dance Spotlight (uniform union bounding boxes)...")
+    l_dance = clean_animation_frames([im_l_dance.crop((x1, 5, x2, 48)) for x1, x2 in [(134, 171), (177, 214), (220, 257), (263, 300), (306, 343), (349, 386)]])
+    l_dance_w = max(1, int(round(l_dance[0].width * (27.0 / l_dance[0].height))))
+    l_dance_down = [supersample(f, l_dance_w, 27) for f in l_dance]
 
     lancer_scenes = []
     for lf in l_dance_down:
@@ -285,9 +320,10 @@ def main():
     # ==========================================
     # 6. LANCER BIKE JOYRIDE (6 frames, 64x32)
     # ==========================================
-    print("Extracting Lancer Bike Joyride...")
-    l_bike = [clean_sprite_1x(im_l.crop((x, 207, x+58, 251))) for x in [6, 72, 138, 204, 270, 336]]
-    l_bike_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in l_bike]
+    print("Extracting Lancer Bike Joyride (uniform union bounding boxes)...")
+    l_bike = clean_animation_frames([im_l.crop((x, 207, x+58, 251)) for x in [6, 72, 138, 204, 270, 336]])
+    l_bike_w = max(1, int(round(l_bike[0].width * (27.0 / l_bike[0].height))))
+    l_bike_down = [supersample(f, l_bike_w, 27) for f in l_bike]
 
     lancer_bike_scenes = []
     for bf in l_bike_down:
@@ -303,9 +339,10 @@ def main():
     # ==========================================
     # 7. HIGH FIVE SCENE (5 frames, 64x32)
     # ==========================================
-    print("Extracting Susie & Lancer High Five...")
-    hf_frames = [clean_sprite_1x(im_hf.crop((x1, 11, x2, 54))) for x1, x2 in [(6, 85), (93, 172), (180, 259), (267, 346), (354, 433)]]
-    hf_down = [supersample(f, max(1, int(round(f.width * (25.0 / f.height)))), 25) for f in hf_frames]
+    print("Extracting Susie & Lancer High Five (uniform union bounding boxes)...")
+    hf_frames = clean_animation_frames([im_hf.crop((x1, 11, x2, 54)) for x1, x2 in [(6, 85), (93, 172), (180, 259), (267, 346), (354, 433)]])
+    hf_w = max(1, int(round(hf_frames[0].width * (25.0 / hf_frames[0].height))))
+    hf_down = [supersample(f, hf_w, 25) for f in hf_frames]
 
     highfive_scenes = []
     for hf in hf_down:
