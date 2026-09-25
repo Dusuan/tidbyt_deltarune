@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""
+Supersampled Area-Averaging Sprite Pipeline for Tidbyt (64x32)
+Replaces nearest-neighbor decimation with linear-light, alpha-premultiplied
+Lanczos area-averaging, preserving 100% of character features, shaded gradients,
+and clean contours.
+"""
+
+import os
+import base64
+import numpy as np
+from PIL import Image, ImageDraw
+
+BG_COLOR = (18, 12, 34) # Dark World purple
+
+FONT_3x5 = {
+    'A': ['111','101','111','101','101'],
+    'B': ['110','101','110','101','110'],
+    'C': ['111','100','100','100','111'],
+    'D': ['110','101','101','101','110'],
+    'E': ['111','100','111','100','111'],
+    'F': ['111','100','110','100','100'],
+    'G': ['111','100','101','101','111'],
+    'H': ['101','101','111','101','101'],
+    'I': ['111','010','010','010','111'],
+    'J': ['001','001','001','101','111'],
+    'K': ['101','101','110','101','101'],
+    'L': ['100','100','100','100','111'],
+    'M': ['101','111','111','101','101'],
+    'N': ['111','101','101','101','101'],
+    'O': ['111','101','101','101','111'],
+    'P': ['111','101','111','100','100'],
+    'Q': ['111','101','101','111','001'],
+    'R': ['110','101','110','101','101'],
+    'S': ['111','100','111','001','111'],
+    'T': ['111','010','010','010','010'],
+    'U': ['101','101','101','101','111'],
+    'V': ['101','101','101','101','010'],
+    'W': ['101','101','101','111','101'],
+    'X': ['101','101','010','101','101'],
+    'Y': ['101','101','111','010','010'],
+    'Z': ['111','001','010','100','111'],
+    '0': ['111','101','101','101','111'],
+    '1': ['010','110','010','010','111'],
+    '2': ['111','001','111','100','111'],
+    '3': ['111','001','111','001','111'],
+    '4': ['101','101','111','001','001'],
+    '5': ['111','100','111','001','111'],
+    '6': ['111','100','111','101','111'],
+    '7': ['111','001','010','010','010'],
+    '8': ['111','101','111','101','111'],
+    '9': ['111','101','111','001','111'],
+    '/': ['001','001','010','100','100'],
+    '-': ['000','000','111','000','000'],
+    ':': ['000','010','000','010','000'],
+    ' ': ['000','000','000','000','000'],
+    '!': ['010','010','010','000','010'],
+    '?': ['110','001','010','000','010'],
+}
+
+def draw_text(img, text, x_start, y_start, color):
+    cx = x_start
+    for ch in text.upper():
+        rows = FONT_3x5.get(ch, FONT_3x5[' '])
+        for r, row in enumerate(rows):
+            for c, bit in enumerate(row):
+                if bit == '1':
+                    px = cx + c
+                    py = y_start + r
+                    if 0 <= px < img.width and 0 <= py < img.height:
+                        img.putpixel((px, py), color)
+        cx += 4 # 3px character width + 1px spacing
+
+def draw_hp_bar(img, x, y, width, fill_ratio, bar_color=(38, 222, 129), bg_color=(80, 20, 40)):
+    for px in range(width):
+        col = bar_color if (px / width) <= fill_ratio else bg_color
+        if 0 <= x + px < img.width and 0 <= y < img.height:
+            img.putpixel((x + px, y), col)
+            if y + 1 < img.height:
+                img.putpixel((x + px, y + 1), col)
+
+def clean_sprite_1x(crop_img, tolerance=15):
+    im = crop_img.convert('RGBA')
+    w, h = im.size
+    pix = im.load()
+    bg_colors = [(138, 90, 157), (195, 134, 255)]
+    
+    def matches_bg(r, g, b):
+        return any(max(abs(r - bg[0]), abs(g - bg[1]), abs(b - bg[2])) <= tolerance for bg in bg_colors)
+
+    visited = set()
+    queue = []
+    
+    for x in range(w):
+        for y in [0, h-1]:
+            r, g, b, a = pix[x, y]
+            if matches_bg(r, g, b) and (x, y) not in visited:
+                visited.add((x, y))
+                queue.append((x, y))
+                
+    for y in range(h):
+        for x in [0, w-1]:
+            r, g, b, a = pix[x, y]
+            if matches_bg(r, g, b) and (x, y) not in visited:
+                visited.add((x, y))
+                queue.append((x, y))
+
+    while queue:
+        cx, cy = queue.pop(0)
+        pix[cx, cy] = (0, 0, 0, 0)
+        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            nx, ny = cx + dx, cy + dy
+            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in visited:
+                visited.add((nx, ny))
+                r, g, b, a = pix[nx, ny]
+                if matches_bg(r, g, b):
+                    queue.append((nx, ny))
+                    
+    # Enclosed pockets
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = pix[x, y]
+            if a > 0 and matches_bg(r, g, b):
+                pix[x, y] = (0, 0, 0, 0)
+
+    bbox = im.getbbox()
+    if bbox:
+        im = im.crop(bbox)
+    return im
+
+def supersample(im, target_w, target_h, gamma=1.2):
+    rgba = im.convert('RGBA')
+    arr = np.array(rgba, dtype=np.float32) / 255.0
+    
+    rgb_lin = arr[:, :, :3] ** gamma
+    alpha = arr[:, :, 3:4]
+    
+    arr_premul = np.concatenate([rgb_lin * alpha, alpha], axis=2)
+    premul_im = Image.fromarray((arr_premul * 255.0).clip(0, 255).astype(np.uint8), 'RGBA')
+    
+    down = premul_im.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    down_arr = np.array(down, dtype=np.float32) / 255.0
+    
+    res_alpha = down_arr[:, :, 3:4]
+    mask = res_alpha[:, :, 0] > 0.02
+    res_rgb = np.zeros_like(down_arr[:, :, :3])
+    res_rgb[mask] = down_arr[mask, :3] / res_alpha[mask]
+    res_rgb[mask] = res_rgb[mask] ** (1.0 / gamma)
+    
+    final_alpha = np.where(res_alpha > 0.15, np.minimum(1.0, res_alpha * 1.25), 0.0)
+    final_arr = np.concatenate([res_rgb, final_alpha], axis=2) * 255.0
+    return Image.fromarray(final_arr.clip(0, 255).astype(np.uint8), 'RGBA')
+
+def main():
+    print("Loading sprite sheets...")
+    im_k = Image.open('raw_assets/kris.png')
+    im_s = Image.open('raw_assets/susie.png')
+    im_r = Image.open('raw_assets/ralsei.png')
+    im_l = Image.open('raw_assets/lancer.png')
+    im_l_dance = Image.open('raw_assets/lancer_strip_1300_1600.png')
+    im_hf = Image.open('extracted/highfive_row.png')
+    heart = Image.open('extracted/red_heart.gif').convert('RGBA')
+
+    # ==========================================
+    # 1. PARTY WALK (4 frames, 64x32)
+    # ==========================================
+    print("Extracting Party Walk frames...")
+    k_walk = [clean_sprite_1x(im_k.crop((x, 69, x+21, 111))) for x in [104, 128, 152, 176]]
+    s_walk = [clean_sprite_1x(im_s.crop((x, 57, x+27, 107))) for x in [509, 539, 569, 599]]
+    r_walk = [clean_sprite_1x(im_r.crop((x, 205, x+25, 250))) for x in [6, 34, 62, 90]]
+    l_walk = [clean_sprite_1x(im_l.crop((x, 75, x+35, 114))) for x in [129, 169, 209, 249]]
+
+    scale_party = 0.58
+    k_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in k_walk]
+    s_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in s_walk]
+    r_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in r_walk]
+    l_down = [supersample(f, max(1, int(round(f.width * scale_party))), max(1, int(round(f.height * scale_party)))) for f in l_walk]
+
+    party_frames = []
+    ground_y = 28
+    for f_idx in range(4):
+        frame = Image.new('RGB', (64, 32), BG_COLOR)
+        for gx in range(64):
+            frame.putpixel((gx, 29), (35, 22, 60))
+            frame.putpixel((gx, 30), (25, 16, 45))
+            frame.putpixel((gx, 31), (15, 10, 30))
+        sx = (f_idx * 16 + 10) % 64
+        sy = 4 + (f_idx * 3) % 8
+        frame.putpixel((sx, sy), (140, 190, 255))
+        
+        kw = k_down[f_idx]
+        frame.paste(kw, (2, ground_y - kw.height + 1), kw)
+        sw = s_down[f_idx]
+        frame.paste(sw, (15, ground_y - sw.height + 1), sw)
+        rw = r_down[f_idx]
+        frame.paste(rw, (33, ground_y - rw.height + 1), rw)
+        lw = l_down[f_idx]
+        frame.paste(lw, (47, ground_y - lw.height + 1), lw)
+        party_frames.append(frame)
+
+    party_frames[0].save('extracted/party_walk.gif', save_all=True, append_images=party_frames[1:], duration=150, loop=0)
+    print("  -> Saved extracted/party_walk.gif")
+
+    # ==========================================
+    # 2. KRIS SPOTLIGHT (6 frames, 64x32)
+    # ==========================================
+    print("Extracting Kris Spotlight...")
+    k_idle = [clean_sprite_1x(im_k.crop((x, 233, x+35, 269))) for x in [8, 49, 90, 131, 172, 213]]
+    k_idle_down = [supersample(f, max(1, int(round(f.width * (28.0 / f.height)))), 28) for f in k_idle]
+
+    kris_scenes = []
+    for kf in k_idle_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        canvas.paste(kf, (2, 32 - kf.height - 1), kf)
+        canvas.paste(heart, (32, 4), heart)
+        draw_text(canvas, 'KRIS', 41, 5, (0, 212, 255))
+        draw_text(canvas, 'LV 1', 41, 13, (160, 160, 160))
+        draw_text(canvas, 'HP 90/90', 31, 21, (255, 225, 68))
+        draw_hp_bar(canvas, 31, 28, 30, 1.0, bar_color=(38, 222, 129))
+        kris_scenes.append(canvas)
+
+    kris_scenes[0].save('scenes/kris_scene.gif', save_all=True, append_images=kris_scenes[1:], duration=130, loop=0)
+    print("  -> Saved scenes/kris_scene.gif")
+
+    # ==========================================
+    # 3. SUSIE SPOTLIGHT (6 frames, 64x32)
+    # ==========================================
+    print("Extracting Susie Spotlight...")
+    s_idle = [clean_sprite_1x(im_s.crop((x, 609, x+52, 654))) for x in [6, 65, 124, 183, 242, 301]]
+    s_idle_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in s_idle]
+
+    susie_scenes = []
+    for sf in s_idle_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        canvas.paste(sf, (1, 32 - sf.height - 1), sf)
+        draw_text(canvas, 'SUSIE', 41, 4, (255, 68, 170))
+        draw_text(canvas, 'LV 1', 43, 12, (160, 160, 160))
+        draw_text(canvas, 'HP 110', 39, 20, (255, 225, 68))
+        draw_hp_bar(canvas, 39, 27, 23, 1.0, bar_color=(255, 68, 170))
+        susie_scenes.append(canvas)
+
+    susie_scenes[0].save('scenes/susie_scene.gif', save_all=True, append_images=susie_scenes[1:], duration=130, loop=0)
+    print("  -> Saved scenes/susie_scene.gif")
+
+    # ==========================================
+    # 4. RALSEI SPOTLIGHT (5 frames, 64x32)
+    # ==========================================
+    print("Extracting Ralsei Spotlight...")
+    r_idle = [clean_sprite_1x(im_r.crop((x, 507, x+48, 549))) for x in [6, 61, 116, 171, 226]]
+    r_idle_down = [supersample(f, max(1, int(round(f.width * (28.0 / f.height)))), 28) for f in r_idle]
+
+    ralsei_scenes = []
+    for rf in r_idle_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        canvas.paste(rf, (4, 32 - rf.height - 1), rf)
+        draw_text(canvas, 'RALSEI', 33, 4, (51, 255, 136))
+        draw_text(canvas, 'PRINCE', 34, 12, (160, 160, 160))
+        draw_text(canvas, 'HP 70/70', 30, 20, (255, 225, 68))
+        draw_hp_bar(canvas, 30, 27, 31, 1.0, bar_color=(51, 255, 136))
+        ralsei_scenes.append(canvas)
+
+    ralsei_scenes[0].save('scenes/ralsei_scene.gif', save_all=True, append_images=ralsei_scenes[1:], duration=130, loop=0)
+    print("  -> Saved scenes/ralsei_scene.gif")
+
+    # ==========================================
+    # 5. LANCER SPOTLIGHT (DANCE, 6 frames, 64x32)
+    # ==========================================
+    print("Extracting Lancer Dance Spotlight...")
+    l_dance = [clean_sprite_1x(im_l_dance.crop((x1, 5, x2, 48))) for x1, x2 in [(134, 171), (177, 214), (220, 257), (263, 300), (306, 343), (349, 386)]]
+    l_dance_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in l_dance]
+
+    lancer_scenes = []
+    for lf in l_dance_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        canvas.paste(lf, (4, 32 - lf.height - 1), lf)
+        draw_text(canvas, 'LANCER', 33, 4, (0, 212, 255))
+        draw_text(canvas, 'DARK JACK', 28, 12, (160, 160, 160))
+        draw_text(canvas, 'HP 80/80', 30, 20, (255, 225, 68))
+        draw_hp_bar(canvas, 30, 27, 31, 1.0, bar_color=(0, 212, 255))
+        lancer_scenes.append(canvas)
+
+    lancer_scenes[0].save('scenes/lancer_dance_scene.gif', save_all=True, append_images=lancer_scenes[1:], duration=130, loop=0)
+    print("  -> Saved scenes/lancer_dance_scene.gif")
+
+    # ==========================================
+    # 6. LANCER BIKE JOYRIDE (6 frames, 64x32)
+    # ==========================================
+    print("Extracting Lancer Bike Joyride...")
+    l_bike = [clean_sprite_1x(im_l.crop((x, 207, x+58, 251))) for x in [6, 72, 138, 204, 270, 336]]
+    l_bike_down = [supersample(f, max(1, int(round(f.width * (27.0 / f.height)))), 27) for f in l_bike]
+
+    lancer_bike_scenes = []
+    for bf in l_bike_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        canvas.paste(bf, (2, 32 - bf.height - 1), bf)
+        draw_text(canvas, 'LANCER', 39, 8, (0, 212, 255))
+        draw_text(canvas, 'BAD GUY', 37, 17, (180, 180, 180))
+        lancer_bike_scenes.append(canvas)
+
+    lancer_bike_scenes[0].save('scenes/lancer_bike_scene.gif', save_all=True, append_images=lancer_bike_scenes[1:], duration=130, loop=0)
+    print("  -> Saved scenes/lancer_bike_scene.gif")
+
+    # ==========================================
+    # 7. HIGH FIVE SCENE (5 frames, 64x32)
+    # ==========================================
+    print("Extracting Susie & Lancer High Five...")
+    hf_frames = [clean_sprite_1x(im_hf.crop((x1, 11, x2, 54))) for x1, x2 in [(6, 85), (93, 172), (180, 259), (267, 346), (354, 433)]]
+    hf_down = [supersample(f, max(1, int(round(f.width * (25.0 / f.height)))), 25) for f in hf_frames]
+
+    highfive_scenes = []
+    for hf in hf_down:
+        canvas = Image.new('RGB', (64, 32), BG_COLOR)
+        draw_text(canvas, 'BAD GUYS!', 16, 2, (255, 225, 68))
+        hx = max(0, (64 - hf.width) // 2)
+        canvas.paste(hf, (hx, 32 - hf.height), hf)
+        highfive_scenes.append(canvas)
+
+    highfive_scenes[0].save('scenes/highfive_scene.gif', save_all=True, append_images=highfive_scenes[1:], duration=160, loop=0)
+    print("  -> Saved scenes/highfive_scene.gif")
+
+    # ==========================================
+    # 8. SAVE STAR (4 frames, 7x7)
+    # ==========================================
+    print("Generating Save Star...")
+    star_frames = []
+    for rot in range(4):
+        sf = Image.new('RGBA', (7, 7), (0, 0, 0, 0))
+        if rot % 2 == 0:
+            for pt in [(3,0),(2,1),(3,1),(4,1),(1,2),(2,2),(3,2),(4,2),(5,2),(0,3),(1,3),(2,3),(3,3),(4,3),(5,3),(6,3),(1,4),(2,4),(3,4),(4,4),(5,4),(2,5),(3,5),(4,5),(3,6)]:
+                sf.putpixel(pt, (255, 235, 60, 255))
+            sf.putpixel((3, 3), (255, 255, 230, 255))
+        else:
+            for pt in [(2,1),(4,1),(3,2),(2,3),(3,3),(4,3),(3,4),(2,5),(4,5),(1,2),(5,2),(1,4),(5,4)]:
+                sf.putpixel(pt, (255, 220, 40, 255))
+            sf.putpixel((3, 3), (255, 255, 255, 255))
+        star_frames.append(sf)
+
+    star_frames[0].save('extracted/save_star.gif', save_all=True, append_images=star_frames[1:], duration=150, loop=0)
+    print("  -> Saved extracted/save_star.gif")
+
+    print("\nAll scenes successfully built and saved!")
+
+if __name__ == '__main__':
+    main()

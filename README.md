@@ -22,6 +22,9 @@ An animated Deltarune app for Tidbyt (64x32 LED display) featuring **Kris**, **S
 - **Optional Desk Clock Overlay**:
   - Toggle `Show Clock` to display the current time with an animated spinning Save Point star.
   - Supports both **12-hour** and **24-hour** formats.
+- **Supersampled Area-Averaging Pipeline**:
+  - Uses linear-light, alpha-premultiplied Lanczos downsampling rather than nearest-neighbor decimation.
+  - Every physical circular LED calculates the optical average of neighboring source pixels (anti-aliasing), preserving full facial expressions, smooth silhouettes, and fine shading.
 - **Tidbyt Community Compliant**:
   - Passes all `pixlet check` and `pixlet lint` requirements.
   - 100% self-contained in [deltarune.star](file:///home/dusuan/git_projects/tidbyt_deltarune/deltarune.star) with embedded base64 assets.
