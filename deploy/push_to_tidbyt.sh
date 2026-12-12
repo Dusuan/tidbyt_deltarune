@@ -42,4 +42,8 @@ if [[ "${1:-}" != "--now" ]]; then
     push_args+=(--background)
 fi
 "$PIXLET" "${push_args[@]}"
+# Optionally keep a copy of the render (the server shows it as a preview)
+if [[ -n "${KEEP_WEBP:-}" ]]; then
+    cp "$OUT" "$KEEP_WEBP"
+fi
 echo "Pushed deltarune to $TIDBYT_DEVICE_ID ($(date '+%F %T'))"

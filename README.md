@@ -72,9 +72,25 @@ pixlet render deltarune.star mode=party show_clock=true
 
 ## Pushing to a Physical Tidbyt
 
-Once you have rendered the `.webp` file, push it to your device:
-```bash
-pixlet push <YOUR_DEVICE_ID> deltarune.webp --api-token <YOUR_API_TOKEN>
-```
+1. In the Tidbyt phone app: **Settings -> General -> Get API Key** (gives the device ID and API key).
+2. `cp deploy/tidbyt.env.example deploy/tidbyt.env` and fill it in (gitignored).
+3. Push once and show it immediately:
+   ```bash
+   ./deploy/push_to_tidbyt.sh --now
+   ```
+   It renders `deltarune.star` with the options from the env file and pushes it with
+   installation ID `deltarune`, so it stays in the device's app rotation.
 
-Or stream it continuously with a simple bash loop or cron job.
+### Keeping it fresh (clock, cycle mode, Flowey quotes)
+
+A push is a single render, so it must be repeated to stay current. `deploy/server.py` is a tiny
+always-on server (deployed as a **Render web service** from the `Dockerfile`) that runs
+`push_to_tidbyt.sh` every 5 minutes and shows the latest render at its URL (`/`, `/latest.webp`,
+`/healthz`). Set `TIDBYT_DEVICE_ID` and `TIDBYT_API_TOKEN` (and optionally the `DELTARUNE_*`
+options, `PUSH_INTERVAL`) as environment variables on the service.
+
+On Render's free plan, services sleep after ~15 min without inbound traffic, so the server pings its
+own `RENDER_EXTERNAL_URL` every 10 minutes to stay awake (one service fits in the 750 free hours/month).
+
+Local alternative: copy `deploy/tidbyt-deltarune.{service,timer}` to `~/.config/systemd/user/` and
+`systemctl --user enable --now tidbyt-deltarune.timer` (only runs while the PC is on).

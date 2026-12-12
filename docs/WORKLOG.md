@@ -1,5 +1,17 @@
 # Worklog
 
+## Session 2026-12-11 (continued)
+
+### Deploy to the user's Tidbyt (user: "you do everything")
+
+- Wrote `deploy/tidbyt.env` (gitignored, chmod 600) with the device ID and API key the user supplied.
+- The first `pixlet push` segfaulted in glibc `getaddrinfo` (pixlet's static binary on Arch). `push_to_tidbyt.sh` now sets `GODEBUG=netdns=go`. After that, the push succeeded to device `worryingly-true-swell-muskrat-791`, and `pixlet list` shows the `deltarune` installation.
+- Git: commit `5ed9019` (animation fixes + deploy tooling) and commit `f0c544d` (DNS fix), both pushed to `origin/main` with the user's approval.
+- `render services create` (cron job) failed with HTTP 402: the Render account needs a payment card. No Render service was created.
+- Switched to GitHub Actions (free on this public repo): added `.github/workflows/push-to-tidbyt.yml`, which needs repo secrets `TIDBYT_DEVICE_ID` and `TIDBYT_API_TOKEN`. Documented all three refresh options in `README.md`.
+
+**Open items:** GitHub pauses scheduled workflows after 60 days without repo activity. The API key was pasted in chat; rotate it in the Tidbyt app if that is a concern, and update the secrets afterwards.
+
 ## Session 2026-12-11
 
 ### Fix animation issues found in Pixlet simulation; set up deploy to physical Tidbyt
