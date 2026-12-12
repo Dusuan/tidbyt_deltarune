@@ -4,3 +4,6 @@ raw_assets/
 
 # Tidbyt credentials
 deploy/tidbyt.env
+
+# Python caches
+deploy/__pycache__/
