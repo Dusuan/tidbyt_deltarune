@@ -1,0 +1,8 @@
+[Unit]
+Description=Render and push the Deltarune app to Tidbyt
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/git_projects/tidbyt_deltarune/deploy/push_to_tidbyt.sh

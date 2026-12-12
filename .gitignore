@@ -1,3 +1,6 @@
 # Raw sprite sheet downloads
 raw_assets/
 *.tmp
+
+# Tidbyt credentials
+deploy/tidbyt.env
