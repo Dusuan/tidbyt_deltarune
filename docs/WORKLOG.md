@@ -8,9 +8,12 @@
 - The first `pixlet push` segfaulted in glibc `getaddrinfo` (pixlet's static binary on Arch). `push_to_tidbyt.sh` now sets `GODEBUG=netdns=go`. After that, the push succeeded to device `worryingly-true-swell-muskrat-791`, and `pixlet list` shows the `deltarune` installation.
 - Git: commit `5ed9019` (animation fixes + deploy tooling) and commit `f0c544d` (DNS fix), both pushed to `origin/main` with the user's approval.
 - `render services create` (cron job) failed with HTTP 402: the Render account needs a payment card. No Render service was created.
-- Switched to GitHub Actions (free on this public repo): added `.github/workflows/push-to-tidbyt.yml`, which needs repo secrets `TIDBYT_DEVICE_ID` and `TIDBYT_API_TOKEN`. Documented all three refresh options in `README.md`.
+- I proposed GitHub Actions instead; that call was not approved, and no workflow or repo secrets were created.
+- User asked for a deployed server instead of a cron job. Added `deploy/server.py`: a stdlib HTTP server that pushes every 5 min, serves `/`, `/latest.webp` and `/healthz`, and pings its own `RENDER_EXTERNAL_URL` to stay awake on the free plan. `push_to_tidbyt.sh` now honours `KEEP_WEBP`. The Dockerfile now runs the server. Tested locally: a real push succeeded and all endpoints responded.
+- Commits `8fc6198` (server) and `2f9e973` (untrack an accidentally committed `deploy/__pycache__`) pushed to `origin/main`.
+- Created Render web service `tidbyt-deltarune` (`srv-dce9r3tbedkc73ep9mbg`, free plan, Docker, health check `/healthz`) at https://tidbyt-deltarune.onrender.com, with the Tidbyt credentials and app options as env vars.
 
-**Open items:** GitHub pauses scheduled workflows after 60 days without repo activity. The API key was pasted in chat; rotate it in the Tidbyt app if that is a concern, and update the secrets afterwards.
+**Open items:** On the free plan the keep-alive self-ping is required; the service stops pushing if Render suspends it. The API key was pasted in chat; rotate it in the Tidbyt app if that is a concern, and update the env var on the Render service afterwards.
 
 ## Session 2026-12-11
 
