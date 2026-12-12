@@ -7,6 +7,9 @@
 # this on a timer keeps the clock, calendar, cycle mode and Flowey quote fresh.
 set -euo pipefail
 
+# Pixlet's static binary can segfault in glibc's getaddrinfo; use Go's DNS resolver.
+export GODEBUG="${GODEBUG:+$GODEBUG,}netdns=go"
+
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${TIDBYT_ENV_FILE:-$REPO_DIR/deploy/tidbyt.env}"
 PIXLET="${PIXLET:-$(command -v pixlet || echo "$HOME/.local/bin/pixlet")}"
